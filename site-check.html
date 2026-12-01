@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Site Delivery Check</title>
+<style>
+  :root{--bg:#f3f4f6;--panel:#fff;--line:#d9dce1;--text:#1c2330;--muted:#5d6675;--navy:#1f2937;--ok:#16794a;--ok-bg:#e3f4ea;--bad:#a8321d;--bad-bg:#fdeae6;--accent:#1668b8}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
+  header{background:var(--navy);color:#fff;padding:14px 16px}
+  header h1{margin:0;font-size:20px}
+  header p{margin:4px 0 0;font-size:14px;opacity:.85}
+  #bar{position:sticky;top:0;z-index:5;background:var(--panel);border-bottom:1px solid var(--line);padding:10px 16px;display:flex;gap:10px;align-items:center;font-size:14px}
+  #bar b{font-size:16px}
+  #bar .track{flex:1;height:8px;background:var(--line);border-radius:4px;overflow:hidden}
+  #bar .fill{height:100%;background:var(--ok);width:0}
+  main{padding:0 12px 120px;max-width:760px;margin:0 auto}
+  .who{margin:12px 0;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px}
+  label{display:block;font-size:13px;color:var(--muted);margin-bottom:4px}
+  input[type=text],input[type=number],select,textarea{width:100%;font:inherit;padding:10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--text)}
+  textarea{min-height:90px}
+  h2{font-size:16px;margin:20px 4px 2px}
+  .sub{font-size:13px;color:var(--muted);margin:0 4px 8px}
+  .tag{display:inline-block;font-size:12px;font-weight:600;border-radius:999px;padding:2px 9px;margin-left:6px;vertical-align:middle}
+  .tag.bring{background:#fff3e0;color:#a14b00}.tag.site{background:#e6eefb;color:#1d4f91}
+  .pack{font-size:13px;font-weight:600;margin:12px 4px 6px;color:var(--navy)}
+  .item{background:var(--panel);border:1px solid var(--line);border-radius:10px;margin:6px 0;overflow:hidden}
+  .item.ok{border-color:var(--ok);background:var(--ok-bg)}
+  .item.prob{border-color:var(--bad);background:var(--bad-bg)}
+  .row{display:flex;gap:10px;align-items:stretch}
+  .tick{flex:0 0 60px;border:0;border-right:1px solid var(--line);background:transparent;font-size:28px;color:var(--line);cursor:pointer;min-height:64px}
+  .item.ok .tick{color:var(--ok)}.item.prob .tick{color:var(--bad)}
+  .body{flex:1;padding:8px 4px 8px 0;min-width:0}
+  .qty{font-weight:700;font-size:17px}
+  .desc{font-size:14px;overflow-wrap:anywhere}
+  .meta{font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
+  .with{font-style:italic;color:var(--muted)}
+  .pb{flex:0 0 auto;align-self:center;margin-right:8px;border:1px solid var(--line);background:#fff;border-radius:8px;padding:8px 10px;font:inherit;font-size:13px;color:var(--bad);cursor:pointer}
+  .prob-form{padding:8px 10px 12px;border-top:1px dashed var(--bad);display:grid;grid-template-columns:1fr 90px;gap:8px}
+  .prob-form .full{grid-column:1/-1}
+  #foot{position:fixed;left:0;right:0;bottom:0;background:var(--panel);border-top:1px solid var(--line);padding:10px 12px;display:flex;gap:8px;justify-content:center}
+  button.big{font:inherit;font-weight:600;padding:12px 16px;border-radius:10px;border:1px solid var(--accent);background:var(--accent);color:#fff;cursor:pointer}
+  button.big.alt{background:#fff;color:var(--accent)}
+  #report{display:none;position:fixed;inset:0;z-index:20;background:var(--bg);overflow:auto;padding:16px}
+  #report pre{white-space:pre-wrap;background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px;font:13px/1.45 ui-monospace,Consolas,monospace}
+  #report ol{padding-left:20px}
+  .err{margin:24px 16px;padding:16px;background:var(--bad-bg);border:1px solid var(--bad);border-radius:10px}
+  .hint{font-size:13px;color:var(--muted);margin:6px 4px}
+</style>
+</head>
+<body>
+<header><h1 id="hTitle">Site Delivery Check</h1><p id="hSub"></p></header>
+<div id="bar"><b id="cnt">0 / 0</b><div class="track"><div class="fill" id="fill"></div></div><span id="probs"></span></div>
+<main id="main"></main>
+<div id="foot"><button class="big alt" id="btnAll">Tick all remaining</button><button class="big" id="btnDone">Finish and make report</button></div>
+<div id="report"></div>
+<script src="sitecheck-codec.js"></script>
+<script>
+(function () {
+  'use strict';
+  // Suppliers whose goods are delivered to the Cambridge store and taken to site by the person doing the check.
+  // Everything else is delivered straight to site (the Metroll delivery carries the shed pack and the doors).
+  var BRING = /build tech|all plates|larnec|rainbow building/i;
+  var PROBLEMS = ['Missing', 'Short', 'Damaged', 'Wrong item'];
+  var main = document.getElementById('main'), job = null, items = [], state = { who: '', notes: '', lines: {} }, KEY = '';
+  function esc(s) { return String(s === null || s === undefined ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* private mode: ticks last until the page is closed */ } }
+  function fail(msg) { document.getElementById('bar').style.display = 'none'; document.getElementById('foot').style.display = 'none'; main.innerHTML = '<div class="err"><b>The checklist could not be opened.</b><br>' + esc(msg) + '<br><br>Open it again from the link on the HubSpot ticket, or ask the office for a new link.</div>'; }
+  function lineText(it) { return it.qty + ' x ' + it.code + (it.len ? ' @ ' + it.len + ' mm' : '') + ' - ' + it.desc + (it.colour ? ' (' + it.colour + ')' : ''); }
+
+  function itemHtml(it) {
+    var s = state.lines[it.id] || {}, cls = s.st === 'ok' ? ' ok' : s.st === 'prob' ? ' prob' : '';
+    var h = '<div class="item' + cls + '" data-id="' + it.id + '"><div class="row"><button class="tick" aria-label="Tick">' + (s.st === 'prob' ? '!' : '&#10003;') + '</button><div class="body">' +
+      '<div><span class="qty">' + esc(it.qty) + ' &times;</span> ' + (it.len ? '<span class="qty">' + esc(it.len) + ' mm</span> ' : '') + '</div>' +
+      '<div class="desc' + (it.flag === 'w' ? ' with' : '') + '">' + esc(it.desc) + '</div><div class="meta">' + esc(it.code) + (it.colour ? ' &middot; ' + esc(it.colour) : '') + (it.pun ? '<br>Punching: ' + esc(it.pun) : '') + '</div></div>' +
+      '<button class="pb">' + (s.st === 'prob' ? 'Edit' : 'Problem') + '</button></div>';
+    if (s.st === 'prob' && s.open !== false) {
+      h += '<div class="prob-form"><div><label>What is wrong</label><select data-f="kind">' + PROBLEMS.map(function (p) { return '<option' + (s.kind === p ? ' selected' : '') + '>' + p + '</option>'; }).join('') + '</select></div>' +
+        '<div><label>How many</label><input type="number" inputmode="numeric" min="0" data-f="n" value="' + esc(s.n === undefined ? '' : s.n) + '"></div>' +
+        '<div class="full"><label>Note (take the photo in the HubSpot app)</label><input type="text" data-f="note" value="' + esc(s.note || '') + '"></div>' +
+        '<div class="full"><button class="pb" data-clear="1">Remove problem</button></div></div>';
+    }
+    return h + '</div>';
+  }
+  function render() {
+    var h = '<div class="who"><label for="who">Your name</label><input type="text" id="who" value="' + esc(state.who) + '" autocomplete="name"></div>' +
+      '<p class="hint">Tap the tick when the item is there and in good order. Tap <b>Problem</b> if it is missing, short, damaged or wrong. Your ticks are kept on this phone until you finish.</p>';
+    // "You drop off" suppliers come first: they are checked at the Cambridge store the day before the site visit.
+    job.s.map(function (sup, si) { return [sup, si]; }).sort(function (a, b) { return (BRING.test(a[0][0]) ? 0 : 1) - (BRING.test(b[0][0]) ? 0 : 1) || a[1] - b[1]; }).forEach(function (pair) {
+      var sup = pair[0], si = pair[1], bring = BRING.test(sup[0]);
+      h += '<h2>' + esc(sup[0]) + '<span class="tag ' + (bring ? 'bring">You drop off' : 'site">Should be on site') + '</span></h2>' +
+        '<p class="sub">' + (bring ? 'Delivered to the Cambridge store. Check and tick these at the store before you leave for site.' : 'Delivered direct to site. Tick each item as you find it.') + '</p>';
+      var packed = false;
+      items.filter(function (it) { return it.si === si; }).forEach(function (it) {
+        if (it.flag === 'g' && !packed) { packed = true; h += '<div class="pack">Gutter accessories: these arrive together in ONE bag or box</div>'; }
+        h += itemHtml(it);
+      });
+    });
+    h += '<h2>Notes</h2><p class="sub">Anything the office should know: access, where the pack was left, weather cover.</p><textarea id="notes">' + esc(state.notes) + '</textarea>';
+    main.innerHTML = h;
+    count();
+  }
+  function count() {
+    var ok = 0, pr = 0;
+    items.forEach(function (it) { var s = state.lines[it.id]; if (s && s.st === 'ok') ok++; if (s && s.st === 'prob') pr++; });
+    document.getElementById('cnt').textContent = (ok + pr) + ' / ' + items.length;
+    document.getElementById('fill').style.width = (items.length ? 100 * (ok + pr) / items.length : 0) + '%';
+    document.getElementById('probs').textContent = pr ? pr + ' problem' + (pr > 1 ? 's' : '') : '';
+  }
+  function redraw(id) {
+    var el = main.querySelector('.item[data-id="' + id + '"]'), it = items.filter(function (x) { return x.id === id; })[0];
+    if (el && it) el.outerHTML = itemHtml(it);
+    count(); save();
+  }
+  main.addEventListener('click', function (ev) {
+    var t = ev.target, box = t.closest ? t.closest('.item') : null;
+    if (!box) return;
+    var id = box.dataset.id, s = state.lines[id] || {};
+    if (t.classList.contains('tick')) { state.lines[id] = s.st === 'ok' ? {} : { st: 'ok' }; redraw(id); }
+    else if (t.dataset.clear) { state.lines[id] = {}; redraw(id); }
+    else if (t.classList.contains('pb')) {
+      if (s.st === 'prob') s.open = s.open === false; else s = { st: 'prob', kind: PROBLEMS[0], open: true };
+      state.lines[id] = s; redraw(id);
+    }
+  });
+  main.addEventListener('input', function (ev) {
+    var t = ev.target;
+    if (t.id === 'who') { state.who = t.value; save(); return; }
+    if (t.id === 'notes') { state.notes = t.value; save(); return; }
+    var box = t.closest ? t.closest('.item') : null;
+    if (!box || !t.dataset.f) return;
+    var s = state.lines[box.dataset.id] || (state.lines[box.dataset.id] = { st: 'prob' });
+    s[t.dataset.f] = t.dataset.f === 'n' ? (t.value === '' ? undefined : +t.value) : t.value;
+    save();
+  });
+  document.getElementById('btnAll').addEventListener('click', function () {
+    var left = items.filter(function (it) { return !(state.lines[it.id] || {}).st; });
+    if (!left.length || !window.confirm('Tick the ' + left.length + ' item' + (left.length > 1 ? 's' : '') + ' not yet checked as present and in good order?')) return;
+    left.forEach(function (it) { state.lines[it.id] = { st: 'ok' }; });
+    save(); render();
+  });
+
+  function reportText() {
+    var ok = 0, pr = [], no = [], now = new Date();
+    items.forEach(function (it) {
+      var s = state.lines[it.id] || {};
+      if (s.st === 'ok') ok++;
+      else if (s.st === 'prob') pr.push('- ' + (s.kind || 'Problem').toUpperCase() + (s.n !== undefined && s.n !== null && s.n !== '' ? ' ' + s.n : '') + ': ' + lineText(it) + ' [' + it.sup + ']' + (s.note ? '\n  Note: ' + s.note : ''));
+      else no.push('- ' + lineText(it) + ' [' + it.sup + ']');
+    });
+    var out = ['SITE DELIVERY CHECK - ' + (job.p || 'no project number') + (job.c ? ' - ' + job.c : ''),
+      (job.a ? 'Site: ' + job.a + '\n' : '') + 'Checked by: ' + (state.who || 'not given') + ' on ' + now.toLocaleDateString('en-AU') + ' at ' + now.toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' }),
+      'RESULT: ' + (pr.length || no.length ? 'NOT COMPLETE' : 'ALL ITEMS ON SITE') + ' - ' + ok + ' of ' + items.length + ' OK, ' + pr.length + ' problem' + (pr.length === 1 ? '' : 's') + ', ' + no.length + ' not checked'];
+    if (pr.length) out.push('PROBLEMS\n' + pr.join('\n'));
+    if (no.length) out.push('NOT CHECKED\n' + no.join('\n'));
+    if (state.notes.trim()) out.push('NOTES\n' + state.notes.trim());
+    out.push(pr.length ? 'Photos of the problems are attached to this note.' : 'Photos of the delivery are attached to this note.');
+    return out.join('\n\n');
+  }
+  var rep = document.getElementById('report');
+  document.getElementById('btnDone').addEventListener('click', function () {
+    var txt = reportText();
+    // Submit: opens the phone's own email app with the report addressed to the office (the address rides in the
+    // link, field "o"), ready for photos to be attached and sent. The page itself cannot send anything.
+    var subj = 'SITE CHECK ' + (job.p || '') + (job.c ? ' - ' + job.c : '') + ' - ' + (/RESULT: ALL ITEMS/.test(txt) ? 'ALL ON SITE' : 'ACTION NEEDED');
+    var mail = job.o ? 'mailto:' + encodeURIComponent(job.o).replace(/%40/g, '@').replace(/%2C/g, ',') + '?subject=' + encodeURIComponent(subj) + '&body=' + encodeURIComponent(txt) : '';
+    rep.innerHTML = '<h1 style="font-size:20px;margin:0 0 8px">Report</h1>' +
+      (mail ? '<p><a href="' + mail.replace(/"/g, '%22') + '"><button class="big" type="button">Submit report by email</button></a></p><p class="hint">This opens your email with the report filled in. Attach your photos, then press Send. It goes to ' + esc(job.o) + '.</p><p class="hint"><b>Or</b> add it to the ticket yourself:</p>' : '') +
+      '<ol><li>Tap <b>Copy report</b>.</li><li>Go back to the HubSpot ticket for ' + esc(job.p || 'this job') + ' and add a <b>Note</b>.</li><li>Paste the report into the note and attach your photos.</li><li>Save the note.</li></ol>' +
+      '<p><button class="big" id="rCopy">Copy report</button> ' + (navigator.share ? '<button class="big alt" id="rShare">Share</button> ' : '') + '<button class="big alt" id="rBack">Back to the list</button></p><p class="hint" id="rMsg"></p><pre id="rTxt"></pre>';
+    rep.querySelector('#rTxt').textContent = txt;
+    rep.style.display = 'block'; rep.scrollTop = 0;
+  });
+  rep.addEventListener('click', function (ev) {
+    var txt = (rep.querySelector('#rTxt') || {}).textContent || '', msg = rep.querySelector('#rMsg');
+    if (ev.target.id === 'rBack') rep.style.display = 'none';
+    if (ev.target.id === 'rShare') navigator.share({ title: 'Site delivery check ' + (job.p || ''), text: txt }).catch(function () { /* cancelled */ });
+    if (ev.target.id === 'rCopy') {
+      var done = function () { msg.textContent = 'Copied. Now paste it into a note on the HubSpot ticket.'; };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(done, function () { msg.textContent = 'Could not copy. Press and hold the text below to select and copy it.'; });
+      else { var r = document.createRange(); r.selectNodeContents(rep.querySelector('#rTxt')); var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r); try { document.execCommand('copy'); done(); } catch (e) { msg.textContent = 'Press and hold the text below to copy it.'; } }
+    }
+  });
+  window.siteCheck = { report: reportText, state: function () { return state; }, items: function () { return items; } };
+
+  var hash = location.hash.replace(/^#/, '');
+  if (!hash) { fail('The link has no job in it.'); return; }
+  window.SiteCheckCodec.decode(hash).then(function (obj) {
+    if (!obj || !Array.isArray(obj.s)) throw new Error('The link is incomplete (it may have been cut short when it was copied).');
+    job = obj;
+    obj.s.forEach(function (sup, si) {
+      (sup[1] || []).forEach(function (l, li) { items.push({ id: si + '-' + li, si: si, sup: sup[0], code: l[0], qty: l[1], len: l[2], desc: l[3] || '', colour: l[4] || '', flag: l[5] || '', pun: l[6] || '' }); });
+    });
+    KEY = 'sitecheck.' + (obj.p || 'job') + '.' + hash.length + '.' + hash.slice(-12);
+    try { var old = JSON.parse(localStorage.getItem(KEY) || 'null'); if (old && old.lines) state = old; } catch (e) { /* start fresh */ }
+    document.getElementById('hTitle').textContent = 'Site Delivery Check - ' + (obj.p || '');
+    document.getElementById('hSub').textContent = [obj.c, obj.a].filter(Boolean).join(' · ');
+    document.title = 'Site check ' + (obj.p || '');
+    render();
+  }).catch(function (e) { fail(e.message || 'The link could not be read.'); });
+})();
+</script>
+</body>
+</html>
