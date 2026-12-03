@@ -41,7 +41,8 @@
   .prob-form{padding:8px 10px 12px;border-top:1px dashed var(--bad);display:grid;grid-template-columns:1fr 90px;gap:8px}
   .prob-form .full{grid-column:1/-1}
   #foot{position:fixed;left:0;right:0;bottom:0;background:var(--panel);border-top:1px solid var(--line);padding:10px 12px;display:flex;gap:8px;justify-content:center}
-  button.big{font:inherit;font-weight:600;padding:12px 16px;border-radius:10px;border:1px solid var(--accent);background:var(--accent);color:#fff;cursor:pointer}
+  button.big,a.big{font:inherit;font-weight:600;padding:12px 16px;border-radius:10px;border:1px solid var(--accent);background:var(--accent);color:#fff;cursor:pointer}
+  a.big{display:inline-block;text-decoration:none}
   button.big.alt{background:#fff;color:var(--accent)}
   #report{display:none;position:fixed;inset:0;z-index:20;background:var(--bg);overflow:auto;padding:16px}
   #report pre{white-space:pre-wrap;background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px;font:13px/1.45 ui-monospace,Consolas,monospace}
@@ -142,19 +143,20 @@
     save(); render();
   });
 
-  function reportText() {
-    var ok = 0, pr = [], no = [], now = new Date();
+  // forEmail: a long NOT CHECKED list is given as a count per supplier, to keep the email link short (see mailLink).
+  function reportText(forEmail) {
+    var ok = 0, pr = [], no = [], noBySup = {}, now = new Date();
     items.forEach(function (it) {
       var s = state.lines[it.id] || {};
       if (s.st === 'ok') ok++;
       else if (s.st === 'prob') pr.push('- ' + (s.kind || 'Problem').toUpperCase() + (s.n !== undefined && s.n !== null && s.n !== '' ? ' ' + s.n : '') + ': ' + lineText(it) + ' [' + it.sup + ']' + (s.note ? '\n  Note: ' + s.note : ''));
-      else no.push('- ' + lineText(it) + ' [' + it.sup + ']');
+      else { no.push('- ' + lineText(it) + ' [' + it.sup + ']'); noBySup[it.sup] = (noBySup[it.sup] || 0) + 1; }
     });
     var out = ['SITE DELIVERY CHECK - ' + (job.p || 'no project number') + (job.c ? ' - ' + job.c : ''),
       (job.a ? 'Site: ' + job.a + '\n' : '') + 'Checked by: ' + (state.who || 'not given') + ' on ' + now.toLocaleDateString('en-AU') + ' at ' + now.toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' }),
       'RESULT: ' + (pr.length || no.length ? 'NOT COMPLETE' : 'ALL ITEMS ON SITE') + ' - ' + ok + ' of ' + items.length + ' OK, ' + pr.length + ' problem' + (pr.length === 1 ? '' : 's') + ', ' + no.length + ' not checked'];
     if (pr.length) out.push('PROBLEMS\n' + pr.join('\n'));
-    if (no.length) out.push('NOT CHECKED\n' + no.join('\n'));
+    if (no.length) out.push('NOT CHECKED\n' + (forEmail && no.length > 5 ? Object.keys(noBySup).map(function (k) { return '- ' + noBySup[k] + ' item' + (noBySup[k] > 1 ? 's' : '') + ' from ' + k; }).join('\n') : no.join('\n')));
     if (state.notes.trim()) out.push('NOTES\n' + state.notes.trim());
     out.push(pr.length ? 'Photos of the problems are attached to this note.' : 'Photos of the delivery are attached to this note.');
     return out.join('\n\n');
@@ -165,9 +167,22 @@
     // Submit: opens the phone's own email app with the report addressed to the office (the address rides in the
     // link, field "o"), ready for photos to be attached and sent. The page itself cannot send anything.
     var subj = 'SITE CHECK ' + (job.p || '') + (job.c ? ' - ' + job.c : '') + ' - ' + (/RESULT: ALL ITEMS/.test(txt) ? 'ALL ON SITE' : 'ACTION NEEDED');
-    var mail = job.o ? 'mailto:' + encodeURIComponent(job.o).replace(/%40/g, '@').replace(/%2C/g, ',') + '?subject=' + encodeURIComponent(subj) + '&body=' + encodeURIComponent(txt) : '';
+    // The whole email rides in the link, and a long link makes the Gmail app on an iPhone hang on its loading
+    // screen (Eddy, 4 Dec 2026; Android was fine). So the email gets the short report, and the link is kept under
+    // MAIL_MAX characters by cutting the body if it still runs long. The full report stays on this screen.
+    var MAIL_MAX = 1900, mail = '';
+    if (job.o) {
+      var head = 'mailto:' + encodeURIComponent(job.o).replace(/%40/g, '@').replace(/%2C/g, ',') + '?subject=' + encodeURIComponent(subj) + '&body=';
+      var enc = function (s) { return encodeURIComponent(s.replace(/\r?\n/g, '\r\n')); };
+      var body = reportText(true), cut = '\n\n(Cut short to fit the email. The full report is on the checklist page: tap Copy report.)';
+      if ((head + enc(body)).length > MAIL_MAX) {
+        while (body.length > 200 && (head + enc(body + cut)).length > MAIL_MAX) body = body.slice(0, body.length - 40);
+        body += cut;
+      }
+      mail = head + enc(body);
+    }
     rep.innerHTML = '<h1 style="font-size:20px;margin:0 0 8px">Report</h1>' +
-      (mail ? '<p><a href="' + mail.replace(/"/g, '%22') + '"><button class="big" type="button">Submit report by email</button></a></p><p class="hint">This opens your email with the report filled in. Attach your photos, then press Send. It goes to ' + esc(job.o) + '.</p><p class="hint"><b>Or</b> add it to the ticket yourself:</p>' : '') +
+      (mail ? '<p><a class="big" id="rMail" href="' + mail.replace(/"/g, '%22') + '">Submit report by email</a></p><p class="hint">This opens your email with the report filled in. Attach your photos, then press Send. It goes to ' + esc(job.o) + '.</p><p class="hint">If your email does not open, tap <b>Share</b> below and pick your email app, or paste the report into a new email (it is copied for you when you tap Submit).</p><p class="hint"><b>Or</b> add it to the ticket yourself:</p>' : '') +
       '<ol><li>Tap <b>Copy report</b>.</li><li>Go back to the HubSpot ticket for ' + esc(job.p || 'this job') + ' and add a <b>Note</b>.</li><li>Paste the report into the note and attach your photos.</li><li>Save the note.</li></ol>' +
       '<p><button class="big" id="rCopy">Copy report</button> ' + (navigator.share ? '<button class="big alt" id="rShare">Share</button> ' : '') + '<button class="big alt" id="rBack">Back to the list</button></p><p class="hint" id="rMsg"></p><pre id="rTxt"></pre>';
     rep.querySelector('#rTxt').textContent = txt;
@@ -176,6 +191,8 @@
   rep.addEventListener('click', function (ev) {
     var txt = (rep.querySelector('#rTxt') || {}).textContent || '', msg = rep.querySelector('#rMsg');
     if (ev.target.id === 'rBack') rep.style.display = 'none';
+    // Submit: the link itself opens the email app. The full report is also copied, as a fallback to paste.
+    if (ev.target.id === 'rMail') { try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).catch(function () { /* not allowed: the link still opens */ }); } catch (e) { /* ignore */ } }
     if (ev.target.id === 'rShare') navigator.share({ title: 'Site delivery check ' + (job.p || ''), text: txt }).catch(function () { /* cancelled */ });
     if (ev.target.id === 'rCopy') {
       var done = function () { msg.textContent = 'Copied. Now paste it into a note on the HubSpot ticket.'; };
