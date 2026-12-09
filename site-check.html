@@ -93,8 +93,12 @@
       var sup = pair[0], si = pair[1], bring = BRING.test(sup[0]);
       h += '<h2>' + esc(sup[0]) + '<span class="tag ' + (bring ? 'bring">You drop off' : 'site">Should be on site') + '</span></h2>' +
         '<p class="sub">' + (bring ? 'Delivered to the Cambridge store. Check and tick these at the store before you leave for site.' : 'Delivered direct to site. Tick each item as you find it.') + '</p>';
-      var packed = false;
-      items.filter(function (it) { return it.si === si; }).forEach(function (it) {
+      // Order within a supplier: its own items, then what comes with the roller doors, then the gutter bag.
+      var packed = false, doorParts = false, rank = { '': 0, w: 1, g: 2 };
+      items.filter(function (it) { return it.si === si; }).map(function (it, i) { return [it, i]; })
+        .sort(function (a, b) { return (rank[a[0].flag] || 0) - (rank[b[0].flag] || 0) || a[1] - b[1]; }).forEach(function (p) {
+        var it = p[0];
+        if (it.flag === 'w' && !doorParts) { doorParts = true; h += '<div class="pack">Roller door parts: EVERY roller door must arrive with its pair of tracks, its brackets (or hardware box) and its parts bag. Check they were dropped off with the doors.</div>'; }
         if (it.flag === 'g' && !packed) { packed = true; h += '<div class="pack">Gutter accessories: these arrive together in ONE bag or box</div>'; }
         h += itemHtml(it);
       });
@@ -207,6 +211,9 @@
   window.SiteCheckCodec.decode(hash).then(function (obj) {
     if (!obj || !Array.isArray(obj.s)) throw new Error('The link is incomplete (it may have been cut short when it was copied).');
     job = obj;
+    // A link made from an older BOM lists the roller doors only: add each door's tracks, brackets and parts bag.
+    // They go on the end of the supplier's list, so ticks already saved on this phone keep their places.
+    window.SiteCheckCodec.addDoorKits(obj);
     obj.s.forEach(function (sup, si) {
       (sup[1] || []).forEach(function (l, li) { items.push({ id: si + '-' + li, si: si, sup: sup[0], code: l[0], qty: l[1], len: l[2], desc: l[3] || '', colour: l[4] || '', flag: l[5] || '', pun: l[6] || '' }); });
     });
