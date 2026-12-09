@@ -41,7 +41,7 @@
   .prob-form{padding:8px 10px 12px;border-top:1px dashed var(--bad);display:grid;grid-template-columns:1fr 90px;gap:8px}
   .prob-form .full{grid-column:1/-1}
   #foot{position:fixed;left:0;right:0;bottom:0;background:var(--panel);border-top:1px solid var(--line);padding:10px 12px;display:flex;gap:8px;justify-content:center}
-  button.big,a.big{font:inherit;font-weight:600;padding:12px 16px;border-radius:10px;border:1px solid var(--accent);background:var(--accent);color:#fff;cursor:pointer}
+  button.big,a.big,label.big{font:inherit;font-weight:600;padding:12px 16px;border-radius:10px;border:1px solid var(--accent);background:var(--accent);color:#fff;cursor:pointer}
   a.big{display:inline-block;text-decoration:none}
   button.big.alt{background:#fff;color:var(--accent)}
   #report{display:none;position:fixed;inset:0;z-index:20;background:var(--bg);overflow:auto;padding:16px}
@@ -80,7 +80,7 @@
     if (s.st === 'prob' && s.open !== false) {
       h += '<div class="prob-form"><div><label>What is wrong</label><select data-f="kind">' + PROBLEMS.map(function (p) { return '<option' + (s.kind === p ? ' selected' : '') + '>' + p + '</option>'; }).join('') + '</select></div>' +
         '<div><label>How many</label><input type="number" inputmode="numeric" min="0" data-f="n" value="' + esc(s.n === undefined ? '' : s.n) + '"></div>' +
-        '<div class="full"><label>Note (take the photo in the HubSpot app)</label><input type="text" data-f="note" value="' + esc(s.note || '') + '"></div>' +
+        '<div class="full"><label>Note (add your photos on the report screen)</label><input type="text" data-f="note" value="' + esc(s.note || '') + '"></div>' +
         '<div class="full"><button class="pb" data-clear="1">Remove problem</button></div></div>';
     }
     return h + '</div>';
@@ -185,12 +185,69 @@
       }
       mail = head + enc(body);
     }
+    // Two steps (Nick, 10 Dec 2026): 1. the report and photos are saved as a note on the HubSpot ticket by the
+    // office website; 2. the same report is emailed from the phone as before.
     rep.innerHTML = '<h1 style="font-size:20px;margin:0 0 8px">Report</h1>' +
-      (mail ? '<p><a class="big" id="rMail" href="' + mail.replace(/"/g, '%22') + '">Submit report by email</a></p><p class="hint">This opens your email with the report filled in. Attach your photos, then press Send. It goes to ' + esc(job.o) + '.</p><p class="hint">If your email does not open, tap <b>Share</b> below and pick your email app, or paste the report into a new email (it is copied for you when you tap Submit).</p><p class="hint"><b>Or</b> add it to the ticket yourself:</p>' : '') +
-      '<ol><li>Tap <b>Copy report</b>.</li><li>Go back to the HubSpot ticket for ' + esc(job.p || 'this job') + ' and add a <b>Note</b>.</li><li>Paste the report into the note and attach your photos.</li><li>Save the note.</li></ol>' +
+      '<h2 style="margin:14px 0 4px">Photos</h2><p class="hint">Add photos of the delivery and of any problem. They are saved on the ticket with the report.</p>' +
+      '<p><label class="big alt" style="display:inline-block;margin:0;color:var(--accent);background:#fff;font-size:16px">Add photos<input type="file" id="rPick" accept="image/*" multiple style="display:none"></label></p><div id="rPhotos"></div>' +
+      '<h2 style="margin:14px 0 4px">Step 1</h2><p><button class="big" id="rSave">Save to the ticket</button></p><p class="hint" id="rSaveMsg">Saves this report and your photos as a note on the HubSpot ticket for ' + esc(job.p || 'this job') + '.</p>' +
+      (mail ? '<h2 style="margin:14px 0 4px">Step 2</h2><p><a class="big" id="rMail" href="' + mail.replace(/"/g, '%22') + '">Submit report by email</a></p><p class="hint">This opens your email with the report filled in. Press Send. It goes to ' + esc(job.o) + '.</p><p class="hint">If your email does not open, tap <b>Share</b> below and pick your email app, or paste the report into a new email (it is copied for you when you tap Submit).</p>' : '') +
+      '<p class="hint"><b>If Step 1 does not work</b>, add it to the ticket yourself:</p><ol><li>Tap <b>Copy report</b>.</li><li>Go back to the HubSpot ticket for ' + esc(job.p || 'this job') + ' and add a <b>Note</b>.</li><li>Paste the report into the note and attach your photos.</li><li>Save the note.</li></ol>' +
       '<p><button class="big" id="rCopy">Copy report</button> ' + (navigator.share ? '<button class="big alt" id="rShare">Share</button> ' : '') + '<button class="big alt" id="rBack">Back to the list</button></p><p class="hint" id="rMsg"></p><pre id="rTxt"></pre>';
     rep.querySelector('#rTxt').textContent = txt;
     rep.style.display = 'block'; rep.scrollTop = 0;
+    showPhotos();
+  });
+  // ---- Photos and "Save to the ticket" ----
+  // Photos are shrunk on the phone (longest side 1400 px) so a dozen of them still send over mobile data. They
+  // are kept only while this page is open. The office website (SAVE_URL) checks that this exact checklist link
+  // is the one on a HubSpot ticket before it adds the note there.
+  var SAVE_URL = 'https://thankful-coast-0c9cfb910.4.azurestaticapps.net/api/sitecheck', MAX_PHOTOS = 12;
+  var photos = [], saving = false;
+  function showPhotos() {
+    var box = rep.querySelector('#rPhotos'); if (!box) return;
+    box.innerHTML = photos.map(function (p, i) { return '<span style="display:inline-block;position:relative;margin:0 8px 8px 0"><img src="' + p.url + '" alt="Photo ' + (i + 1) + '" style="height:72px;border-radius:8px;border:1px solid var(--line);display:block"><button data-drop="' + i + '" aria-label="Remove photo ' + (i + 1) + '" style="position:absolute;top:-6px;right:-6px;width:24px;height:24px;border-radius:12px;border:1px solid var(--line);background:#fff;font:inherit;font-size:14px;line-height:1;cursor:pointer">&times;</button></span>'; }).join('') +
+      (photos.length ? '<p class="hint">' + photos.length + ' photo' + (photos.length > 1 ? 's' : '') + ' ready.</p>' : '');
+  }
+  function shrink(file) {
+    return new Promise(function (done, fail) {
+      var img = new Image(), src = URL.createObjectURL(file);
+      img.onload = function () {
+        var k = Math.min(1, 1400 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(src);
+        var url = c.toDataURL('image/jpeg', 0.72);
+        done({ url: url, data: url.slice(url.indexOf(',') + 1) });
+      };
+      img.onerror = function () { URL.revokeObjectURL(src); fail(new Error('not a photo')); };
+      img.src = src;
+    });
+  }
+  rep.addEventListener('change', function (ev) {
+    if (ev.target.id !== 'rPick') return;
+    var files = [].slice.call(ev.target.files || []), msg = rep.querySelector('#rSaveMsg'), bad = 0;
+    ev.target.value = '';
+    files.reduce(function (chain, f) {
+      return chain.then(function () { if (photos.length >= MAX_PHOTOS) { bad++; return; } return shrink(f).then(function (p) { photos.push(p); showPhotos(); }, function () { bad++; }); });
+    }, Promise.resolve()).then(function () { if (bad && msg) msg.textContent = bad + ' file' + (bad > 1 ? 's were' : ' was') + ' not added (not a photo, or more than ' + MAX_PHOTOS + ' photos).'; });
+  });
+  function saveToTicket() {
+    var btn = rep.querySelector('#rSave'), msg = rep.querySelector('#rSaveMsg'), txt = (rep.querySelector('#rTxt') || {}).textContent || '';
+    if (saving || !btn) return;
+    saving = true; btn.disabled = true; btn.textContent = 'Saving…'; msg.style.color = ''; msg.textContent = 'Sending the report' + (photos.length ? ' and ' + photos.length + ' photo' + (photos.length > 1 ? 's' : '') : '') + '. Keep this page open.';
+    function end(ok, t) { saving = false; btn.disabled = false; btn.textContent = ok ? 'Saved. Save again' : 'Try again'; msg.style.color = ok ? 'var(--ok)' : 'var(--bad)'; msg.textContent = t; }
+    // Sent as plain text so the phone does not need to ask the website's permission first.
+    fetch(SAVE_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ hash: hash, customer: job.c || '', project: job.p || '', report: txt, photos: photos.map(function (p, i) { return { name: 'photo' + (i + 1) + '.jpg', data: p.data }; }) }) })
+      .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }, function () { return { ok: false, d: {} }; }); })
+      .then(function (x) {
+        if (x.ok && x.d.saved) end(true, 'Saved on the HubSpot ticket' + (x.d.photos ? ' with ' + x.d.photos + ' photo' + (x.d.photos > 1 ? 's' : '') : '') + (x.d.photosLost ? ' (' + x.d.photosLost + ' photo' + (x.d.photosLost > 1 ? 's' : '') + ' did not upload: email them)' : '') + '. Now do Step 2.');
+        else end(false, (x.d.error || 'It could not be saved.') + ' Your ticks and photos are still here.');
+      }, function () { end(false, 'No connection to the office website. Check your signal and try again, or send the report by email. Your ticks and photos are still here.'); });
+  }
+  rep.addEventListener('click', function (ev) {
+    if (ev.target.id === 'rSave') saveToTicket();
+    if (ev.target.dataset && ev.target.dataset.drop !== undefined) { photos.splice(+ev.target.dataset.drop, 1); showPhotos(); }
   });
   rep.addEventListener('click', function (ev) {
     var txt = (rep.querySelector('#rTxt') || {}).textContent || '', msg = rep.querySelector('#rMsg');
