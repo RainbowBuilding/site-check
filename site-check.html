@@ -193,7 +193,7 @@
       '<h2 style="margin:14px 0 4px">Step 1</h2><p><button class="big" id="rSave">Save to the ticket</button></p><p class="hint" id="rSaveMsg">Saves this report and your photos as a note on the HubSpot ticket for ' + esc(job.p || 'this job') + '.</p>' +
       (mail ? '<h2 style="margin:14px 0 4px">Step 2</h2><p><a class="big" id="rMail" href="' + mail.replace(/"/g, '%22') + '">Submit report by email</a></p><p class="hint">This opens your email with the report filled in. Press Send. It goes to ' + esc(job.o) + '.</p><p class="hint">If your email does not open, tap <b>Share</b> below and pick your email app, or paste the report into a new email (it is copied for you when you tap Submit).</p>' : '') +
       '<p class="hint"><b>If Step 1 does not work</b>, add it to the ticket yourself:</p><ol><li>Tap <b>Copy report</b>.</li><li>Go back to the HubSpot ticket for ' + esc(job.p || 'this job') + ' and add a <b>Note</b>.</li><li>Paste the report into the note and attach your photos.</li><li>Save the note.</li></ol>' +
-      '<p><button class="big" id="rCopy">Copy report</button> ' + (navigator.share ? '<button class="big alt" id="rShare">Share</button> ' : '') + '<button class="big alt" id="rBack">Back to the list</button></p><p class="hint" id="rMsg"></p><pre id="rTxt"></pre>';
+      '<p><button class="big" id="rCopy">Copy report</button> <button class="big alt" id="rShare">Share</button> <button class="big alt" id="rBack">Back to the list</button></p><p class="hint" id="rMsg"></p><pre id="rTxt"></pre>';
     rep.querySelector('#rTxt').textContent = txt;
     rep.style.display = 'block'; rep.scrollTop = 0;
     showPhotos();
@@ -254,7 +254,21 @@
     if (ev.target.id === 'rBack') rep.style.display = 'none';
     // Submit: the link itself opens the email app. The full report is also copied, as a fallback to paste.
     if (ev.target.id === 'rMail') { try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).catch(function () { /* not allowed: the link still opens */ }); } catch (e) { /* ignore */ } }
-    if (ev.target.id === 'rShare') navigator.share({ title: 'Site delivery check ' + (job.p || ''), text: txt }).catch(function () { /* cancelled */ });
+    // Share: the phone's own share sheet, with the photos where the phone allows files to be shared. The button
+    // is always there (Nick, 10 Dec 2026): a browser that cannot share copies the report instead and says so.
+    if (ev.target.id === 'rShare') {
+      var data = { title: 'Site delivery check ' + (job.p || ''), text: txt }, copied = function () { msg.textContent = 'This browser cannot share, so the report has been copied. Paste it into a new email' + (job.o ? ' to ' + job.o : '') + ' and attach your photos.'; };
+      if (!navigator.share) {
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(copied, function () { msg.textContent = 'This browser cannot share. Press and hold the text below to copy it.'; });
+        else msg.textContent = 'This browser cannot share. Press and hold the text below to copy it.';
+        return;
+      }
+      try {
+        var files = photos.map(function (p, i) { var bin = atob(p.data), u = new Uint8Array(bin.length); for (var k = 0; k < bin.length; k++) u[k] = bin.charCodeAt(k); return new File([u], 'site-check-' + (job.p || 'job') + '-' + (i + 1) + '.jpg', { type: 'image/jpeg' }); });
+        if (files.length && navigator.canShare && navigator.canShare({ files: files })) data.files = files;
+      } catch (e) { /* share the text alone */ }
+      navigator.share(data).catch(function (e) { if (e && e.name !== 'AbortError') msg.textContent = 'Sharing did not work here. Tap Copy report and paste it into an email.'; });
+    }
     if (ev.target.id === 'rCopy') {
       var done = function () { msg.textContent = 'Copied. Now paste it into a note on the HubSpot ticket.'; };
       if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(done, function () { msg.textContent = 'Could not copy. Press and hold the text below to select and copy it.'; });
