@@ -52,7 +52,7 @@
     return String(v === null || v === undefined ? '' : v).trim();
   }
 
-  // Reads a BOM in the Flexi / ShedQuoter layout: product code in column A, quantity in C, length in F,
+  // Reads a BOM in the RAIN####_bom layout: product code in column A, quantity in C, length in F,
   // description in H, colour in M; "Supplier: ..." rows; "Punching:" rows under punched members.
   function readBom(ws, fileName) {
     var job = { p: '', c: '', a: '', s: [] }, cur = null, last = null, r, n = ws.rowCount, started = false;
